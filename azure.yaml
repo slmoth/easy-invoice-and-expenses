@@ -1,0 +1,13 @@
+# Optional: enables `azd up` / `azd deploy` (Azure Developer CLI) as a
+# convenience wrapper around the Bicep in infra/. Not required — you can
+# always deploy with plain `az` commands instead (see README.md).
+name: easy-invoice-and-expenses
+metadata:
+  template: easy-invoice-and-expenses@0.1.0
+services:
+  app:
+    project: .
+    language: js
+    host: containerapp
+    docker:
+      path: ./Dockerfile

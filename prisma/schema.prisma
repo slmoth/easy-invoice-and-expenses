@@ -1,0 +1,233 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  SALESMAN
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+}
+
+enum PaymentMethod {
+  CASH
+  CREDIT
+  ACH
+  CHECK
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Invoices this user physically created (immutable, historical/audit record).
+  invoicesCreated Invoice[] @relation("InvoiceCreatedBy")
+  // Invoices attributed to this user for commission purposes.
+  // Defaults to the creator at insert time; admin-editable afterwards.
+  invoicesCommissioned Invoice[] @relation("InvoiceSalesman")
+  invoicesReviewed     Invoice[] @relation("InvoiceReviewedBy")
+  expenses             Expense[]
+  auditLogs            AuditLog[]
+
+  @@index([role])
+}
+
+// A customer's assigned PAN drives their pricing. Set manually by admin and
+// changed rarely (roughly annually), per the business's existing PAN scheme
+// — the "code" is whatever identifier the business already uses (e.g. "4",
+// "PAN-12"), not something this app invents.
+model Pan {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  label     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customers Customer[]
+  markups   PanCategoryMarkup[]
+}
+
+// Every item belongs to exactly one category (e.g. "Beverages", "Snacks").
+// Markup is set per (PAN, Category), not per individual item — so a new
+// item automatically prices correctly for every PAN the moment it's given a
+// category, with no per-item pricing setup required.
+model Category {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items   Item[]
+  markups PanCategoryMarkup[]
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  name        String
+  contactName String?
+  phone       String?
+  email       String?
+  address     String?
+  panId       String
+  pan         Pan      @relation(fields: [panId], references: [id])
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  invoices Invoice[]
+
+  @@index([panId])
+  @@index([name])
+}
+
+model Item {
+  id         String   @id @default(cuid())
+  sku        String   @unique
+  name       String
+  unit       String   @default("ea")
+  // Current base cost. Historical invoices freeze their own computed price,
+  // so changing this only affects future invoices.
+  cost       Decimal  @db.Decimal(10, 2)
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id])
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  lineItems InvoiceLineItem[]
+
+  @@index([name])
+  @@index([categoryId])
+}
+
+// The markup % applied to every item in `category` when invoiced to a
+// customer on `pan`. E.g. Pan "4" + Category "Beverages" -> 60% markup means
+// a $10-cost beverage bills at $16 for any customer assigned Pan 4.
+model PanCategoryMarkup {
+  id            String   @id @default(cuid())
+  panId         String
+  pan           Pan      @relation(fields: [panId], references: [id], onDelete: Cascade)
+  categoryId    String
+  category      Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  markupPercent Decimal  @db.Decimal(6, 2)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([panId, categoryId])
+  @@index([categoryId])
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  invoiceNumber String        @unique
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+
+  // Immutable: who physically created the invoice. Never changed by API after creation.
+  createdByUserId String
+  createdByUser   User   @relation("InvoiceCreatedBy", fields: [createdByUserId], references: [id])
+
+  // Commission attribution. Set to createdByUserId at creation; only an admin
+  // update endpoint may change it (e.g. correcting a mis-attributed sale).
+  salesmanId String
+  salesman   User   @relation("InvoiceSalesman", fields: [salesmanId], references: [id])
+
+  invoiceDate DateTime
+  dueDate     DateTime?
+  status      InvoiceStatus @default(DRAFT)
+  notes       String?
+
+  subtotal Decimal @db.Decimal(10, 2)
+  total    Decimal @db.Decimal(10, 2)
+
+  // True if any line item's price was overridden away from the computed
+  // PAN/category price. Surfaces the invoice in the admin price-review queue.
+  needsReview      Boolean   @default(false)
+  reviewedAt       DateTime?
+  reviewedByUserId String?
+  reviewedByUser   User?     @relation("InvoiceReviewedBy", fields: [reviewedByUserId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lineItems InvoiceLineItem[]
+
+  @@index([salesmanId])
+  @@index([customerId])
+  @@index([status])
+  @@index([invoiceDate])
+  @@index([needsReview])
+}
+
+model InvoiceLineItem {
+  id        String  @id @default(cuid())
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      Item    @relation(fields: [itemId], references: [id])
+
+  description String
+  qty         Decimal @db.Decimal(10, 2)
+
+  // Price the pricing engine computed from the customer's PAN + this item's
+  // category at the time the line was added.
+  computedUnitPrice Decimal @db.Decimal(10, 2)
+  // Price actually billed. Equals computedUnitPrice unless overridden.
+  finalUnitPrice    Decimal @db.Decimal(10, 2)
+  overridden        Boolean @default(false)
+  lineTotal         Decimal @db.Decimal(10, 2)
+  sortOrder         Int     @default(0)
+
+  @@index([invoiceId])
+  @@index([itemId])
+}
+
+model Expense {
+  id              String        @id @default(cuid())
+  payee           String
+  amount          Decimal       @db.Decimal(10, 2)
+  date            DateTime
+  category        String
+  paymentMethod   PaymentMethod
+  notes           String?
+  createdByUserId String
+  createdByUser   User          @relation(fields: [createdByUserId], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([date])
+  @@index([category])
+  @@index([payee])
+  @@index([paymentMethod])
+}
+
+// Lightweight audit trail for corrections that affect commissions or pricing
+// integrity (e.g. admin reassigning an invoice's salesman, or overriding a price).
+model AuditLog {
+  id              String   @id @default(cuid())
+  entityType      String
+  entityId        String
+  action          String
+  field           String?
+  oldValue        String?
+  newValue        String?
+  changedByUserId String
+  changedByUser   User     @relation(fields: [changedByUserId], references: [id])
+  createdAt       DateTime @default(now())
+
+  @@index([entityType, entityId])
+}

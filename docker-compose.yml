@@ -1,0 +1,18 @@
+# Local development only — spins up Postgres so you don't need it installed
+# natively. The app itself is normally run with `npm run dev` against this
+# database, not via this compose file.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: invoicing
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
