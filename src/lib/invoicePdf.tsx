@@ -110,7 +110,7 @@ function InvoiceDocument({ invoice }: { invoice: InvoiceForPdf }) {
           </View>
           {invoice.lineItems.map((line) => (
             <View style={styles.tableRow} key={line.id}>
-              <Text style={styles.colDesc}>{line.description}</Text>
+              <Text style={styles.colDesc}>{line.description}{line.taxable ? "" : " *"}</Text>
               <Text style={styles.colQty}>
                 {Number(line.qty).toString()} {line.item.unit}
               </Text>
@@ -120,11 +120,31 @@ function InvoiceDocument({ invoice }: { invoice: InvoiceForPdf }) {
           ))}
         </View>
 
+        {invoice.lineItems.some((l) => !l.taxable) ? (
+          <Text style={styles.small}>* not subject to sales tax</Text>
+        ) : null}
+
         <View style={styles.totalsBlock}>
           <View style={styles.totalsRow}>
             <Text>Subtotal</Text>
             <Text>{money(invoice.subtotal)}</Text>
           </View>
+          {invoice.taxState ? (
+            <View style={styles.totalsRow}>
+              <Text>
+                {invoice.taxState} Tax ({Number(invoice.stateTaxRate)}%)
+              </Text>
+              <Text>{money(invoice.stateTaxAmount)}</Text>
+            </View>
+          ) : null}
+          {invoice.taxCounty ? (
+            <View style={styles.totalsRow}>
+              <Text>
+                {invoice.taxCounty} County Tax ({Number(invoice.countyTaxRate)}%)
+              </Text>
+              <Text>{money(invoice.countyTaxAmount)}</Text>
+            </View>
+          ) : null}
           <View style={styles.grandTotalRow}>
             <Text>Total Due</Text>
             <Text>{money(invoice.total)}</Text>

@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
     // personally created, no matter what query params are sent.
     where.createdByUserId = user.id;
   } else if (requestedSalesmanId) {
-    where.createdByUserId = requestedSalesmanId;
+    where.salesmanId = requestedSalesmanId;
   }
 
   const invoices = await prisma.invoice.findMany({

@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/apiClient";
-import type { Customer, Pan } from "@/types/models";
+import type { Customer, Pan, TaxJurisdiction } from "@/types/models";
 
 const emptyForm = {
   name: "",
@@ -11,11 +12,17 @@ const emptyForm = {
   email: "",
   address: "",
   panId: "",
+  taxJurisdictionId: "",
 };
+
+function jurisdictionLabel(j: Pick<TaxJurisdiction, "state" | "county">) {
+  return j.county ? `${j.state} / ${j.county}` : `${j.state} (flat)`;
+}
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [pans, setPans] = useState<Pan[]>([]);
+  const [jurisdictions, setJurisdictions] = useState<TaxJurisdiction[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +31,7 @@ export default function CustomersPage() {
   function load() {
     api.get<Customer[]>("/api/customers?active=false").then(setCustomers).catch(() => {});
     api.get<Pan[]>("/api/pans").then(setPans).catch(() => {});
+    api.get<TaxJurisdiction[]>("/api/tax-jurisdictions").then(setJurisdictions).catch(() => {});
   }
 
   useEffect(load, []);
@@ -46,6 +54,12 @@ export default function CustomersPage() {
 
   async function toggleActive(customer: Customer) {
     await api.patch(`/api/customers/${customer.id}`, { active: !customer.active });
+    load();
+  }
+
+  async function changeJurisdiction(customer: Customer, taxJurisdictionId: string) {
+    if (!taxJurisdictionId) return; // "Not set" is a display state, not a selectable action here
+    await api.patch(`/api/customers/${customer.id}`, { taxJurisdictionId });
     load();
   }
 
@@ -112,6 +126,31 @@ export default function CustomersPage() {
             </select>
           </div>
           <div className="col-span-2">
+            <label className="field-label">Tax jurisdiction</label>
+            <select
+              className="field-input"
+              required
+              value={form.taxJurisdictionId}
+              onChange={(e) => setForm({ ...form, taxJurisdictionId: e.target.value })}
+            >
+              <option value="">Select...</option>
+              {jurisdictions.map((j) => (
+                <option key={j.id} value={j.id}>
+                  {jurisdictionLabel(j)}
+                </option>
+              ))}
+            </select>
+            {jurisdictions.length === 0 ? (
+              <p className="mt-1 text-xs text-ink-muted">
+                No jurisdictions set up yet — add one on the{" "}
+                <Link href="/tax-jurisdictions" className="text-brand-700 underline">
+                  Tax Jurisdictions
+                </Link>{" "}
+                page first.
+              </p>
+            ) : null}
+          </div>
+          <div className="col-span-2">
             <label className="field-label">Address</label>
             <input
               className="field-input"
@@ -128,7 +167,7 @@ export default function CustomersPage() {
 
       <ul className="space-y-2">
         {customers.map((c) => (
-          <li key={c.id} className="card flex items-center justify-between">
+          <li key={c.id} className="card flex items-center justify-between gap-3">
             <div>
               <p className="font-medium">
                 {c.name} {!c.active ? <span className="text-xs text-ink-muted">(inactive)</span> : null}
@@ -139,9 +178,26 @@ export default function CustomersPage() {
               </p>
               {c.contactName ? <p className="text-xs text-ink-muted">{c.contactName}</p> : null}
             </div>
-            <button className="btn-secondary" onClick={() => toggleActive(c)}>
-              {c.active ? "Deactivate" : "Activate"}
-            </button>
+            <div className="flex items-center gap-3">
+              <div>
+                <label className="field-label text-xs">Tax jurisdiction</label>
+                <select
+                  className="field-input"
+                  value={c.taxJurisdictionId ?? ""}
+                  onChange={(e) => changeJurisdiction(c, e.target.value)}
+                >
+                  <option value="">Not set</option>
+                  {jurisdictions.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {jurisdictionLabel(j)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button className="btn-secondary" onClick={() => toggleActive(c)}>
+                {c.active ? "Deactivate" : "Activate"}
+              </button>
+            </div>
           </li>
         ))}
       </ul>

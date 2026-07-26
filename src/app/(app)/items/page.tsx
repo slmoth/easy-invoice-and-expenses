@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/apiClient";
 import type { Item, Category } from "@/types/models";
 
-const emptyForm = { sku: "", name: "", unit: "ea", cost: "", categoryId: "" };
+const emptyForm = { sku: "", name: "", unit: "ea", cost: "", categoryId: "", taxable: true };
 
 export default function ItemsPage() {
   const [items, setItems] = useState<Item[]>([]);
@@ -43,6 +43,11 @@ export default function ItemsPage() {
     load();
   }
 
+  async function toggleTaxable(item: Item) {
+    await api.patch(`/api/items/${item.id}`, { taxable: !item.taxable });
+    load();
+  }
+
   return (
     <div>
       <div className="mb-4 flex items-center justify-between">
@@ -61,7 +66,7 @@ export default function ItemsPage() {
         <Link href="/pricing" className="text-brand-700 underline">
           Pricing
         </Link>{" "}
-        page.
+        page. Most items are taxable — uncheck it only for items exempt from sales tax.
       </p>
 
       {showForm ? (
@@ -121,6 +126,14 @@ export default function ItemsPage() {
               ))}
             </select>
           </div>
+          <label className="col-span-2 flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={form.taxable}
+              onChange={(e) => setForm({ ...form, taxable: e.target.checked })}
+            />
+            Subject to sales tax
+          </label>
           {error ? <p className="col-span-2 text-sm text-red-600">{error}</p> : null}
           <button type="submit" className="btn-primary col-span-2" disabled={saving}>
             {saving ? "Saving..." : "Create item"}
@@ -129,12 +142,13 @@ export default function ItemsPage() {
       ) : null}
 
       <div className="card overflow-x-auto">
-        <table className="w-full min-w-[500px] text-sm">
+        <table className="w-full min-w-[600px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase text-ink-muted">
               <th className="pb-2">Item</th>
               <th className="pb-2 text-right">Cost</th>
               <th className="pb-2 pl-3">Category</th>
+              <th className="pb-2 pl-3 text-center">Taxable</th>
             </tr>
           </thead>
           <tbody>
@@ -158,6 +172,9 @@ export default function ItemsPage() {
                       </option>
                     ))}
                   </select>
+                </td>
+                <td className="py-2 pl-3 text-center">
+                  <input type="checkbox" checked={item.taxable} onChange={() => toggleTaxable(item)} />
                 </td>
               </tr>
             ))}

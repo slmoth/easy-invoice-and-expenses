@@ -14,7 +14,10 @@ export async function GET(req: NextRequest) {
 
   const customers = await prisma.customer.findMany({
     where: activeOnly ? { active: true } : undefined,
-    include: { pan: { select: { id: true, code: true, label: true } } },
+    include: {
+      pan: { select: { id: true, code: true, label: true } },
+      taxJurisdiction: { select: { id: true, state: true, county: true } },
+    },
     orderBy: { name: "asc" },
   });
 
@@ -36,7 +39,7 @@ export async function POST(req: NextRequest) {
       ...parsed.data,
       email: parsed.data.email || null,
     },
-    include: { pan: true },
+    include: { pan: true, taxJurisdiction: true },
   });
 
   return NextResponse.json(customer, { status: 201 });

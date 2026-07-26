@@ -14,7 +14,10 @@ type DraftLine = {
   qty: string;
   computedUnitPrice: string;
   finalUnitPrice: string;
+  taxable: boolean;
 };
+
+type TaxPreview = { state: string | null; county: string | null; stateRate: string; countyRate: string };
 
 function money(v: number) {
   return `$${v.toFixed(2)}`;
@@ -28,6 +31,7 @@ export default function NewInvoicePage() {
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [pricesLoading, setPricesLoading] = useState(false);
+  const [taxInfo, setTaxInfo] = useState<TaxPreview | null>(null);
 
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [pickedItemId, setPickedItemId] = useState<string | null>(null);
@@ -48,6 +52,7 @@ export default function NewInvoicePage() {
   useEffect(() => {
     if (!customerId) {
       setPrices({});
+      setTaxInfo(null);
       return;
     }
     setPricesLoading(true);
@@ -56,6 +61,7 @@ export default function NewInvoicePage() {
       .then(setPrices)
       .catch(() => setError("Could not load pricing for this customer."))
       .finally(() => setPricesLoading(false));
+    api.get<TaxPreview>(`/api/customers/${customerId}/tax`).then(setTaxInfo).catch(() => setTaxInfo(null));
   }, [customerId]);
 
   const customerOptions = useMemo(
@@ -84,6 +90,7 @@ export default function NewInvoicePage() {
         qty: pickedQty || "1",
         computedUnitPrice: computed,
         finalUnitPrice: computed,
+        taxable: item.taxable,
       },
     ]);
     setPickedItemId(null);
@@ -99,6 +106,15 @@ export default function NewInvoicePage() {
   }
 
   const subtotal = lines.reduce((sum, l) => sum + Number(l.qty || 0) * Number(l.finalUnitPrice || 0), 0);
+  const taxableSubtotal = lines
+    .filter((l) => l.taxable)
+    .reduce((sum, l) => sum + Number(l.qty || 0) * Number(l.finalUnitPrice || 0), 0);
+  const stateTaxRate = Number(taxInfo?.stateRate ?? 0);
+  const countyTaxRate = Number(taxInfo?.countyRate ?? 0);
+  const stateTax = (taxableSubtotal * stateTaxRate) / 100;
+  const countyTax = (taxableSubtotal * countyTaxRate) / 100;
+  const grandTotal = subtotal + stateTax + countyTax;
+  const missingJurisdiction = taxableSubtotal > 0 && customerId && !taxInfo?.state;
   const anyOverridden = lines.some((l) => Number(l.finalUnitPrice) !== Number(l.computedUnitPrice));
 
   async function handleSubmit(e: React.FormEvent) {
@@ -233,9 +249,38 @@ export default function NewInvoicePage() {
                 </div>
               );
             })}
-            <div className="flex justify-end pt-2 text-base font-semibold">
-              Total: {money(subtotal)}
+            <div className="space-y-1 pt-2 text-sm">
+              <div className="flex justify-end gap-3">
+                <span className="text-ink-muted">Subtotal</span>
+                <span className="w-24 text-right">{money(subtotal)}</span>
+              </div>
+              {stateTaxRate > 0 || taxInfo?.state ? (
+                <div className="flex justify-end gap-3">
+                  <span className="text-ink-muted">
+                    {taxInfo?.state ?? "State"} tax ({stateTaxRate}%)
+                  </span>
+                  <span className="w-24 text-right">{money(stateTax)}</span>
+                </div>
+              ) : null}
+              {countyTaxRate > 0 ? (
+                <div className="flex justify-end gap-3">
+                  <span className="text-ink-muted">
+                    {taxInfo?.county ?? "County"} tax ({countyTaxRate}%)
+                  </span>
+                  <span className="w-24 text-right">{money(countyTax)}</span>
+                </div>
+              ) : null}
+              <div className="flex justify-end gap-3 pt-1 text-base font-semibold">
+                <span>Total</span>
+                <span className="w-24 text-right">{money(grandTotal)}</span>
+              </div>
             </div>
+            {missingJurisdiction ? (
+              <p className="text-xs font-medium text-status-reviewFg">
+                This customer has no tax jurisdiction assigned, so tax can&apos;t be calculated yet. Ask an admin to
+                set one on the Customers page before submitting.
+              </p>
+            ) : null}
             {anyOverridden ? (
               <p className="text-xs font-medium text-status-reviewFg">
                 This invoice has one or more overridden prices and will appear in the admin price-review queue.
@@ -267,7 +312,7 @@ export default function NewInvoicePage() {
 
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
-        <button type="submit" className="btn-primary w-full" disabled={submitting}>
+        <button type="submit" className="btn-primary w-full" disabled={submitting || !!missingJurisdiction}>
           {submitting ? "Creating..." : "Create Invoice"}
         </button>
       </form>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { panCategoryMarkupSchema } from "@/lib/validation";
+import { naturalCompare } from "@/lib/naturalSort";
 
 /**
  * The full PAN x Category markup grid, for the admin Pricing page. Returns
@@ -14,10 +15,11 @@ export async function GET() {
   if ("error" in auth) return auth.error;
 
   const [pans, categories, markups] = await Promise.all([
-    prisma.pan.findMany({ orderBy: { code: "asc" } }),
+    prisma.pan.findMany(),
     prisma.category.findMany({ orderBy: { name: "asc" } }),
     prisma.panCategoryMarkup.findMany(),
   ]);
+  pans.sort((a, b) => naturalCompare(a.code, b.code));
 
   return NextResponse.json({ pans, categories, markups });
 }

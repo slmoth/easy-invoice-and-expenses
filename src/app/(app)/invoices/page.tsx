@@ -4,17 +4,9 @@ import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/apiClient";
+import { STATUS_STYLES, money } from "@/lib/invoiceDisplay";
+import { firstOfMonthISO } from "@/lib/dates";
 import type { Invoice, UserSummary } from "@/types/models";
-
-const STATUS_STYLES: Record<string, string> = {
-  DRAFT: "bg-status-draftBg text-status-draftFg",
-  SENT: "bg-status-sentBg text-status-sentFg",
-  PAID: "bg-status-paidBg text-status-paidFg",
-};
-
-function money(v: string) {
-  return `$${Number(v).toFixed(2)}`;
-}
 
 export default function InvoicesPage() {
   const { data: session } = useSession();
@@ -27,7 +19,7 @@ export default function InvoicesPage() {
 
   const [status, setStatus] = useState("");
   const [salesmanId, setSalesmanId] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
+  const [dateFrom, setDateFrom] = useState(firstOfMonthISO());
   const [dateTo, setDateTo] = useState("");
 
   const load = useCallback(async () => {
@@ -54,9 +46,9 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     if (isAdmin) {
-      api.get<UserSummary[]>("/api/users").then((users) => {
-        setSalesmen(users.filter((u) => u.role === "SALESMAN"));
-      }).catch(() => {});
+      // Admins can create invoices too (and be reassigned commission
+      // attribution), so they're valid options here, not just SALESMAN role.
+      api.get<UserSummary[]>("/api/users").then(setSalesmen).catch(() => {});
     }
   }, [isAdmin]);
 

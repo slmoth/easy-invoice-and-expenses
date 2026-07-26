@@ -3,17 +3,8 @@
 import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/apiClient";
+import { STATUS_STYLES, money } from "@/lib/invoiceDisplay";
 import type { Invoice, UserSummary, InvoiceStatus } from "@/types/models";
-
-const STATUS_STYLES: Record<string, string> = {
-  DRAFT: "bg-status-draftBg text-status-draftFg",
-  SENT: "bg-status-sentBg text-status-sentFg",
-  PAID: "bg-status-paidBg text-status-paidFg",
-};
-
-function money(v: string) {
-  return `$${Number(v).toFixed(2)}`;
-}
 
 export default function InvoiceDetailPage({ params }: { params: { id: string } }) {
   const { id } = params;
@@ -51,7 +42,9 @@ export default function InvoiceDetailPage({ params }: { params: { id: string } }
 
   useEffect(() => {
     if (isAdmin) {
-      api.get<UserSummary[]>("/api/users").then((users) => setSalesmen(users.filter((u) => u.role === "SALESMAN"))).catch(() => {});
+      // Admins can create invoices too (and be reassigned commission
+      // attribution), so they're valid options here, not just SALESMAN role.
+      api.get<UserSummary[]>("/api/users").then(setSalesmen).catch(() => {});
     }
   }, [isAdmin]);
 
@@ -136,6 +129,9 @@ export default function InvoiceDetailPage({ params }: { params: { id: string } }
                   {line.overridden ? (
                     <span className="ml-1 rounded bg-status-reviewBg px-1 text-xs text-status-reviewFg">overridden</span>
                   ) : null}
+                  {!line.taxable ? (
+                    <span className="ml-1 rounded bg-surface-2 px-1 text-xs text-ink-muted">non-taxable</span>
+                  ) : null}
                 </td>
                 <td className="py-2 text-right">
                   {Number(line.qty)} {line.item.unit}
@@ -146,7 +142,32 @@ export default function InvoiceDetailPage({ params }: { params: { id: string } }
             ))}
           </tbody>
         </table>
-        <div className="mt-3 flex justify-end text-base font-semibold">Total: {money(invoice.total)}</div>
+        <div className="mt-3 space-y-1 text-sm">
+          <div className="flex justify-end gap-3">
+            <span className="text-ink-muted">Subtotal</span>
+            <span className="w-28 text-right">{money(invoice.subtotal)}</span>
+          </div>
+          {invoice.taxState ? (
+            <div className="flex justify-end gap-3">
+              <span className="text-ink-muted">
+                {invoice.taxState} tax ({Number(invoice.stateTaxRate)}%)
+              </span>
+              <span className="w-28 text-right">{money(invoice.stateTaxAmount)}</span>
+            </div>
+          ) : null}
+          {invoice.taxCounty ? (
+            <div className="flex justify-end gap-3">
+              <span className="text-ink-muted">
+                {invoice.taxCounty} county tax ({Number(invoice.countyTaxRate)}%)
+              </span>
+              <span className="w-28 text-right">{money(invoice.countyTaxAmount)}</span>
+            </div>
+          ) : null}
+          <div className="flex justify-end gap-3 pt-1 text-base font-semibold">
+            <span>Total</span>
+            <span className="w-28 text-right">{money(invoice.total)}</span>
+          </div>
+        </div>
       </div>
 
       {isAdmin ? (

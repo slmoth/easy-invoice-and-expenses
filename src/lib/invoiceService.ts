@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { computeUnitPrice, sumLineTotal, sumInvoiceTotal } from "@/lib/pricing";
+import { computeUnitPrice, sumLineTotal, sumInvoiceTotal, computeTaxAmount } from "@/lib/pricing";
 import { generateInvoiceNumber } from "@/lib/invoiceNumber";
 import type { z } from "zod";
 import type { createInvoiceSchema, invoiceLineInputSchema } from "@/lib/validation";
@@ -16,9 +16,19 @@ type CreateInput = z.infer<typeof createInvoiceSchema>;
  * guardrail once a price is overridden, per the "allow full override, flag
  * for review" policy: nothing blocks the override, but nothing that deviates
  * from the customer's group pricing goes unnoticed either.
+ *
+ * Sales tax is computed the same "always recompute" way, from the
+ * customer's assigned TaxJurisdiction (state rate + county add-on rate)
+ * applied to whichever lines are taxable (copied from each item's
+ * `taxable` flag at this moment). A customer with no jurisdiction set
+ * can't be invoiced for taxable lines — same "don't guess" policy as an
+ * unset PAN/category markup.
  */
 export async function buildLineItemsData(customerId: string, lines: LineInput[]) {
-  const customer = await prisma.customer.findUniqueOrThrow({ where: { id: customerId } });
+  const customer = await prisma.customer.findUniqueOrThrow({
+    where: { id: customerId },
+    include: { taxJurisdiction: true },
+  });
 
   const items = await prisma.item.findMany({
     where: { id: { in: lines.map((l) => l.itemId) } },
@@ -46,21 +56,54 @@ export async function buildLineItemsData(customerId: string, lines: LineInput[])
         finalUnitPrice,
         overridden,
         lineTotal: sumLineTotal(line.qty, finalUnitPrice),
+        taxable: item.taxable,
         sortOrder: index,
       };
     })
   );
 
   const subtotal = sumInvoiceTotal(lineData.map((l) => l.lineTotal));
+  const taxableSubtotal = sumInvoiceTotal(lineData.filter((l) => l.taxable).map((l) => l.lineTotal));
 
-  return { lineData, subtotal, total: subtotal, needsReview: anyOverridden };
+  if (Number(taxableSubtotal) > 0 && !customer.taxJurisdiction) {
+    throw new Error(
+      `${customer.name} has no tax jurisdiction (state/county) assigned yet. Ask an admin to set one on the Customers page before invoicing taxable items.`
+    );
+  }
+
+  const stateTaxRate = customer.taxJurisdiction?.stateRate.toString() ?? "0";
+  const countyTaxRate = customer.taxJurisdiction?.countyRate.toString() ?? "0";
+  const stateTaxAmount = computeTaxAmount(taxableSubtotal, stateTaxRate);
+  const countyTaxAmount = computeTaxAmount(taxableSubtotal, countyTaxRate);
+  const total = sumInvoiceTotal([subtotal, stateTaxAmount, countyTaxAmount]);
+
+  return {
+    lineData,
+    subtotal,
+    taxState: customer.taxJurisdiction?.state ?? null,
+    taxCounty: customer.taxJurisdiction?.county ?? null,
+    stateTaxRate,
+    countyTaxRate,
+    stateTaxAmount,
+    countyTaxAmount,
+    total,
+    needsReview: anyOverridden,
+  };
 }
 
 export async function createInvoice(input: CreateInput, actingUserId: string) {
-  const { lineData, subtotal, total, needsReview } = await buildLineItemsData(
-    input.customerId,
-    input.lineItems
-  );
+  const {
+    lineData,
+    subtotal,
+    taxState,
+    taxCounty,
+    stateTaxRate,
+    countyTaxRate,
+    stateTaxAmount,
+    countyTaxAmount,
+    total,
+    needsReview,
+  } = await buildLineItemsData(input.customerId, input.lineItems);
   const invoiceNumber = await generateInvoiceNumber();
 
   return prisma.invoice.create({
@@ -74,6 +117,12 @@ export async function createInvoice(input: CreateInput, actingUserId: string) {
       notes: input.notes ?? null,
       status: input.status ?? "DRAFT",
       subtotal,
+      taxState,
+      taxCounty,
+      stateTaxRate,
+      countyTaxRate,
+      stateTaxAmount,
+      countyTaxAmount,
       total,
       needsReview,
       lineItems: { create: lineData },

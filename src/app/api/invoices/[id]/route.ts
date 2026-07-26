@@ -79,11 +79,25 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   let lineItemsUpdate: Awaited<ReturnType<typeof buildLineItemsData>>["lineData"] | undefined;
   if (input.lineItems) {
-    const { lineData, subtotal, total, needsReview } = await buildLineItemsData(
-      existing.customerId,
-      input.lineItems
-    );
+    const {
+      lineData,
+      subtotal,
+      taxState,
+      taxCounty,
+      stateTaxRate,
+      countyTaxRate,
+      stateTaxAmount,
+      countyTaxAmount,
+      total,
+      needsReview,
+    } = await buildLineItemsData(existing.customerId, input.lineItems);
     data.subtotal = subtotal;
+    data.taxState = taxState;
+    data.taxCounty = taxCounty;
+    data.stateTaxRate = stateTaxRate;
+    data.countyTaxRate = countyTaxRate;
+    data.stateTaxAmount = stateTaxAmount;
+    data.countyTaxAmount = countyTaxAmount;
     data.total = total;
     data.needsReview = needsReview;
     lineItemsUpdate = lineData;

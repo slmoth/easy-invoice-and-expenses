@@ -85,6 +85,13 @@ model Customer {
   address     String?
   panId       String
   pan         Pan      @relation(fields: [panId], references: [id])
+  // Determines sales tax on this customer's invoices (state + county rate).
+  // Nullable at the DB level only so existing customers aren't broken by
+  // this migration — buildLineItemsData() refuses to invoice a customer
+  // with taxable lines and no jurisdiction set, same "don't guess" policy
+  // as unset PAN/category markups.
+  taxJurisdictionId String?
+  taxJurisdiction   TaxJurisdiction? @relation(fields: [taxJurisdictionId], references: [id])
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -92,7 +99,27 @@ model Customer {
   invoices Invoice[]
 
   @@index([panId])
+  @@index([taxJurisdictionId])
   @@index([name])
+}
+
+// A taxing jurisdiction the business invoices into: a state, optionally
+// narrowed to a county. Ohio requires a per-county add-on rate on top of the
+// state rate; Pennsylvania is mostly a flat state rate with county left
+// null, except the couple of counties (Allegheny, Philadelphia) that add
+// their own. One row per (state, county) combination actually in use.
+model TaxJurisdiction {
+  id         String   @id @default(cuid())
+  state      String
+  county     String?
+  stateRate  Decimal  @db.Decimal(6, 3)
+  countyRate Decimal  @default(0) @db.Decimal(6, 3)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  customers Customer[]
+
+  @@unique([state, county])
 }
 
 model Item {
@@ -105,6 +132,9 @@ model Item {
   cost       Decimal  @db.Decimal(10, 2)
   categoryId String
   category   Category @relation(fields: [categoryId], references: [id])
+  // Whether this item is subject to sales tax at all. Most items are;
+  // exempt items (e.g. some services or resale items) can be flagged off.
+  taxable    Boolean  @default(true)
   active     Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -152,6 +182,20 @@ model Invoice {
   notes       String?
 
   subtotal Decimal @db.Decimal(10, 2)
+
+  // Sales tax jurisdiction and rates, frozen from the customer's assigned
+  // TaxJurisdiction at the time this invoice was last (re)computed — same
+  // recompute-on-edit behavior as line pricing, see buildLineItemsData().
+  // Frozen as plain fields (not just a FK) so a later edit to the
+  // jurisdiction table, or reassigning a customer, never rewrites what a
+  // past invoice actually charged/owes for reporting purposes.
+  taxState        String?
+  taxCounty       String?
+  stateTaxRate    Decimal @default(0) @db.Decimal(6, 3)
+  countyTaxRate   Decimal @default(0) @db.Decimal(6, 3)
+  stateTaxAmount  Decimal @default(0) @db.Decimal(10, 2)
+  countyTaxAmount Decimal @default(0) @db.Decimal(10, 2)
+  // subtotal + stateTaxAmount + countyTaxAmount.
   total    Decimal @db.Decimal(10, 2)
 
   // True if any line item's price was overridden away from the computed
@@ -171,6 +215,7 @@ model Invoice {
   @@index([status])
   @@index([invoiceDate])
   @@index([needsReview])
+  @@index([taxState, taxCounty])
 }
 
 model InvoiceLineItem {
@@ -190,6 +235,9 @@ model InvoiceLineItem {
   finalUnitPrice    Decimal @db.Decimal(10, 2)
   overridden        Boolean @default(false)
   lineTotal         Decimal @db.Decimal(10, 2)
+  // Copied from the item at the time this line was (re)computed — whether
+  // this line counts toward the invoice's taxable subtotal.
+  taxable           Boolean @default(true)
   sortOrder         Int     @default(0)
 
   @@index([invoiceId])

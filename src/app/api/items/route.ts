@@ -20,10 +20,11 @@ export async function GET(req: NextRequest) {
   }
 
   // Salesmen never see cost or markup — only what's needed to build a line
-  // item (name/sku/unit). Actual prices come from /api/customers/[id]/pricing.
+  // item and preview its tax treatment (name/sku/unit/taxable). Actual
+  // prices come from /api/customers/[id]/pricing.
   const items = await prisma.item.findMany({
     where: activeOnly ? { active: true } : undefined,
-    select: { id: true, sku: true, name: true, unit: true },
+    select: { id: true, sku: true, name: true, unit: true, taxable: true },
     orderBy: { name: "asc" },
   });
   return NextResponse.json(items);

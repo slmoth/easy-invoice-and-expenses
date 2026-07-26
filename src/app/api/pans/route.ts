@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { panSchema } from "@/lib/validation";
+import { naturalCompare } from "@/lib/naturalSort";
 
 // PAN assignment/pricing setup is an admin-only concern — salesmen never
 // need the raw PAN list (they see prices already resolved for whichever
@@ -10,7 +11,8 @@ export async function GET() {
   const auth = await requireAdmin();
   if ("error" in auth) return auth.error;
 
-  const pans = await prisma.pan.findMany({ orderBy: { code: "asc" } });
+  const pans = await prisma.pan.findMany();
+  pans.sort((a, b) => naturalCompare(a.code, b.code));
   return NextResponse.json(pans);
 }
 

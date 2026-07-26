@@ -6,6 +6,7 @@ const ADMIN_ONLY_PREFIXES = [
   "/items",
   "/categories",
   "/pricing",
+  "/tax-jurisdictions",
   "/expenses",
   "/reports",
   "/review",

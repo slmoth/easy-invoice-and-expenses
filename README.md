@@ -50,9 +50,9 @@ directly gets a 404, not data. Specifically:
   UI); computed prices come from a separate endpoint,
   `GET /api/customers/[id]/pricing`, that returns only the final per-item
   price for that customer's PAN.
-- **Expenses, reports, settings (items, categories, pricing, customers,
-  users)**: every route is `requireAdmin()`-gated; there is no
-  salesman-reachable code path to any of it.
+- **Expenses, reports, settings (items, categories, pricing, tax
+  jurisdictions, customers, users)**: every route is `requireAdmin()`-gated;
+  there is no salesman-reachable code path to any of it.
 
 ## The pricing engine and price overrides
 
@@ -81,12 +81,34 @@ blocks it. If you later want to tighten this (e.g. cap salesman discounts to
 a max %, or lock the field entirely), that logic lives in one place:
 `buildLineItemsData()` in `src/lib/invoiceService.ts`.
 
+## Sales tax
+
+Tax is jurisdiction-based, not a flat rate: a `TaxJurisdiction` is a
+(state, county) pair with its own `stateRate` and `countyRate` (county is
+nullable for a flat state-wide rate — e.g. Pennsylvania is seeded flat while
+Ohio counties each get their own add-on rate). Every `Customer` is assigned
+one jurisdiction (`/customers`), managed on the admin `/tax-jurisdictions`
+page. Every `Item` has a `taxable` flag (`/items`) for sales-tax-exempt
+items — most items are taxable by default.
+
+At invoice time (`buildLineItemsData()`, same "always recompute" policy as
+pricing), the taxable line subtotal is taxed at the customer's jurisdiction
+rate, with state and county tax computed and stored as separate amounts
+(`stateTaxAmount`, `countyTaxAmount`) — shown as separate lines on the
+invoice, the PDF, and the **Sales Tax by County** report
+(`/reports/sales-tax`), since state and county tax are typically remitted to
+different authorities. A customer with no jurisdiction assigned can't be
+invoiced for taxable items — same "don't guess" policy as an unset PAN
+markup — surfaced as a clear error rather than silently charging 0% tax.
+
 ## What's scaffolded vs. what's a stub
 
 Fully implemented: auth, all RBAC boundaries described above, the pricing
-engine, invoice creation (mobile-optimized picker UI), invoice list/detail
-with filtering, PDF generation, expense tracking + reports, the commission
-report, the price-review queue, and admin user/customer/item management.
+engine, jurisdiction-based sales tax (state + county, see above), invoice
+creation (mobile-optimized picker UI), invoice list/detail with filtering,
+PDF generation, expense tracking + reports, the commission report, the
+sales-tax-by-county report, the price-review queue, and admin
+user/customer/item management.
 
 One deliberate gap: the invoice **detail** page lets an admin change status,
 notes, and reassign the salesman, but does not yet expose a UI for editing
@@ -210,15 +232,16 @@ none of those dependencies.
 
 ```
 prisma/schema.prisma       Data model (Users, Customers, Pans, Categories,
-                            Items, PanCategoryMarkup, Invoices,
-                            InvoiceLineItems, Expenses, AuditLog)
+                            Items, PanCategoryMarkup, TaxJurisdiction,
+                            Invoices, InvoiceLineItems, Expenses, AuditLog)
 prisma/seed.ts              Sample data for local/dev use
 src/lib/                    auth.ts, rbac.ts, pricing.ts, invoiceService.ts,
                             invoicePdf.tsx, invoiceNumber.ts, audit.ts,
                             validation.ts (zod schemas), prisma.ts, apiClient.ts
 src/app/api/**              REST-ish route handlers, all RBAC-checked server-side
 src/app/(app)/**            Authenticated pages (invoices, customers, items,
-                            categories, pricing, expenses, reports, review, users)
+                            categories, pricing, tax-jurisdictions, expenses,
+                            reports, review, users)
 src/app/login               Sign-in page
 src/middleware.ts           Session gate + admin-route redirect (defense in depth)
 Dockerfile, docker-compose.yml, infra/, azure.yaml   Deployment

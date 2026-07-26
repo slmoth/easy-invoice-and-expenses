@@ -34,6 +34,7 @@ export const customerSchema = z.object({
   email: z.string().email().optional().nullable().or(z.literal("")),
   address: z.string().max(500).optional().nullable(),
   panId: z.string().min(1),
+  taxJurisdictionId: z.string().min(1),
   active: z.boolean().optional(),
 });
 
@@ -43,6 +44,7 @@ export const itemSchema = z.object({
   unit: z.string().min(1).max(20).default("ea"),
   cost: z.coerce.number().nonnegative(),
   categoryId: z.string().min(1),
+  taxable: z.boolean().optional(),
   active: z.boolean().optional(),
 });
 
@@ -59,6 +61,24 @@ export const panCategoryMarkupSchema = z.object({
   panId: z.string().min(1),
   categoryId: z.string().min(1),
   markupPercent: z.coerce.number().min(-100).max(1000),
+});
+
+export const taxJurisdictionSchema = z.object({
+  state: z
+    .string()
+    .trim()
+    .min(2)
+    .max(2)
+    .transform((v) => v.toUpperCase()),
+  county: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .nullable()
+    .transform((v) => (v ? v : null)),
+  stateRate: z.coerce.number().min(0).max(100),
+  countyRate: z.coerce.number().min(0).max(100).optional(),
 });
 
 export const expenseSchema = z.object({

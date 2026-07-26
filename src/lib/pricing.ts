@@ -81,3 +81,11 @@ export function sumInvoiceTotal(lineTotals: Array<number | string>): string {
   const totalCents = lineTotals.reduce<number>((acc, t) => acc + toCents(t), 0);
   return centsToDecimalString(totalCents);
 }
+
+/** Tax owed on a taxable amount at a given percent, e.g. ("100.00", "8.25") -> "8.25". */
+export function computeTaxAmount(taxableAmount: number | string, taxRatePercent: number | string): string {
+  const taxableCents = toCents(taxableAmount);
+  const rate = Number(taxRatePercent);
+  const taxCents = Math.round(taxableCents * (rate / 100));
+  return centsToDecimalString(taxCents);
+}

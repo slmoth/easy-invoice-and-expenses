@@ -15,9 +15,11 @@ const ADMIN_LINKS: NavLink[] = [
   { href: "/items", label: "Items" },
   { href: "/categories", label: "Categories" },
   { href: "/pricing", label: "Pricing" },
+  { href: "/tax-jurisdictions", label: "Tax Jurisdictions" },
   { href: "/expenses", label: "Expenses" },
   { href: "/reports/commissions", label: "Commissions" },
   { href: "/reports/expenses", label: "Expense Report" },
+  { href: "/reports/sales-tax", label: "Sales Tax Report" },
   { href: "/users", label: "Users" },
 ];
 

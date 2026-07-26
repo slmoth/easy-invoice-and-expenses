@@ -9,7 +9,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 
   const customer = await prisma.customer.findUnique({
     where: { id: params.id },
-    include: { pan: { select: { id: true, code: true, label: true } } },
+    include: {
+      pan: { select: { id: true, code: true, label: true } },
+      taxJurisdiction: { select: { id: true, state: true, county: true } },
+    },
   });
   if (!customer) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -32,7 +35,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       ...parsed.data,
       email: parsed.data.email === "" ? null : parsed.data.email,
     },
-    include: { pan: true },
+    include: { pan: true, taxJurisdiction: true },
   });
 
   return NextResponse.json(customer);

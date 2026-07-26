@@ -8,6 +8,14 @@ export type Pan = { id: string; code: string; label: string | null };
 
 export type Category = { id: string; name: string };
 
+export type TaxJurisdiction = {
+  id: string;
+  state: string;
+  county: string | null;
+  stateRate: string;
+  countyRate: string;
+};
+
 export type Customer = {
   id: string;
   name: string;
@@ -17,6 +25,8 @@ export type Customer = {
   address: string | null;
   panId: string;
   pan: Pan;
+  taxJurisdictionId: string | null;
+  taxJurisdiction: Pick<TaxJurisdiction, "id" | "state" | "county"> | null;
   active: boolean;
 };
 
@@ -30,6 +40,7 @@ export type Item = {
   cost?: string; // absent for salesman-role responses
   categoryId?: string; // absent for salesman-role responses
   category?: Category; // absent for salesman-role responses
+  taxable: boolean;
   active: boolean;
 };
 
@@ -43,6 +54,7 @@ export type InvoiceLineItem = {
   finalUnitPrice: string;
   overridden: boolean;
   lineTotal: string;
+  taxable: boolean;
   sortOrder: number;
 };
 
@@ -60,6 +72,12 @@ export type Invoice = {
   status: InvoiceStatus;
   notes: string | null;
   subtotal: string;
+  taxState: string | null;
+  taxCounty: string | null;
+  stateTaxRate: string;
+  countyTaxRate: string;
+  stateTaxAmount: string;
+  countyTaxAmount: string;
   total: string;
   needsReview: boolean;
   reviewedAt: string | null;
